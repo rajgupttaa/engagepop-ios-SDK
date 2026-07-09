@@ -19,4 +19,7 @@ Pod::Spec.new do |s|
 
   s.source_files     = "Sources/EngagePop/**/*.swift"
   s.frameworks       = "Foundation", "UserNotifications"
+
+  # App Store privacy manifest.
+  s.resource_bundles = { "EngagePop" => ["Sources/EngagePop/PrivacyInfo.xcprivacy"] }
 end

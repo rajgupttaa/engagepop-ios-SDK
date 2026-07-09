@@ -17,7 +17,11 @@ let package = Package(
     targets: [
         .target(
             name: "EngagePop",
-            path: "Sources/EngagePop"
+            path: "Sources/EngagePop",
+            resources: [
+                // App Store privacy manifest (required-reason APIs + collected data).
+                .copy("PrivacyInfo.xcprivacy"),
+            ]
         ),
         .testTarget(
             name: "EngagePopTests",
