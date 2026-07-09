@@ -24,13 +24,13 @@ iOS app with your bundle id + APNs auth key (`.p8`). You'll get two keys:
 In Xcode: **File → Add Package Dependencies…** and enter:
 
 ```
-https://github.com/engagepop/engagepop-ios
+https://github.com/rajgupttaa/engagepop-ios-SDK
 ```
 
 Or in `Package.swift`:
 
 ```swift
-.package(url: "https://github.com/engagepop/engagepop-ios", from: "0.1.0")
+.package(url: "https://github.com/rajgupttaa/engagepop-ios-SDK", from: "0.1.0")
 ```
 
 ### CocoaPods

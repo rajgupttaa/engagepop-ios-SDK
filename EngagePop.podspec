@@ -11,7 +11,7 @@ Pod::Spec.new do |s|
   s.homepage         = "https://engagepop.com"
   s.license          = { :type => "MIT", :file => "LICENSE" }
   s.author           = { "EngagePop" => "support@engagepop.com" }
-  s.source           = { :git => "https://github.com/engagepop/engagepop-ios.git", :tag => s.version.to_s }
+  s.source           = { :git => "https://github.com/rajgupttaa/engagepop-ios-SDK.git", :tag => s.version.to_s }
 
   s.ios.deployment_target = "13.0"
   s.tvos.deployment_target = "13.0"
