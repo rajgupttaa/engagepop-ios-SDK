@@ -69,6 +69,38 @@ final class EngagePopTests: XCTestCase {
         XCTAssertEqual(events.first?["nid"] as? Int, 99)
     }
 
+    func testIdentifyEventEncodes() throws {
+        let event = MobileEvent(type: "identify", attributes: ["plan": "pro", "name": "Sarah"])
+        let req = MobileEventsRequest(siteKey: "ep_x", appKey: "epm_y", token: "abc", events: [event])
+        let json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(req)) as! [String: Any]
+        XCTAssertEqual(json["token"] as? String, "abc")
+        let events = json["events"] as! [[String: Any]]
+        XCTAssertEqual(events.first?["type"] as? String, "identify")
+        let attrs = events.first?["attributes"] as! [String: String]
+        XCTAssertEqual(attrs["plan"], "pro")
+    }
+
+    func testConvertEventOmitsNilFields() throws {
+        // value present, order/campaign_id nil → those keys omitted, not null.
+        let event = MobileEvent(type: "convert", value: 49.99)
+        let json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(event)) as! [String: Any]
+        XCTAssertEqual(json["type"] as? String, "convert")
+        XCTAssertEqual(json["value"] as? Double, 49.99)
+        XCTAssertNil(json["order"])
+        XCTAssertNil(json["campaign_id"])
+        XCTAssertNil(json["nid"])
+    }
+
+    func testStorageAttributesRoundTrip() {
+        let suite = UserDefaults(suiteName: "ep-test-\(UUID().uuidString)")!
+        let storage = Storage(defaults: suite)
+        XCTAssertEqual(storage.attributes, [:])
+        storage.attributes = ["plan": "pro"]
+        XCTAssertEqual(storage.attributes["plan"], "pro")
+        storage.clearAttributes()
+        XCTAssertEqual(storage.attributes, [:])
+    }
+
     // MARK: - Config
 
     func testConfigDefaults() {

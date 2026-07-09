@@ -77,6 +77,38 @@ That's it — the SDK installs itself as the `UNUserNotificationCenter` delegate
 (chaining to any delegate you already set), shows foreground notifications, and
 reports opens.
 
+## Know your users (identify / track / convert)
+
+```swift
+// After login, tell EngagePop who the user is — powers targeting + {{merge tags}}:
+EngagePop.identify(["name": "Sarah", "plan": "Pro"])
+
+// Record custom events (can drive social proof):
+EngagePop.track("purchase", properties: ["product": "Blue Sneakers"])
+
+// Attribute revenue on your thank-you screen:
+EngagePop.convert(value: 49.99, order: "1234", campaignID: 12)
+
+// On logout:
+EngagePop.reset()
+```
+
+## In-app popups
+
+Once configured, the SDK automatically fetches your published **popup** campaigns
+and shows the first eligible one (respecting A/B variants, audience conditions,
+and frequency rules). `{{merge tags}}` fill from the identify attributes above.
+
+Call this to re-check after a screen change or when returning to the foreground:
+
+```swift
+EngagePop.refreshInAppMessages()
+```
+
+The native renderer covers the common blocks (heading, text, image, button,
+email capture, divider, spacer); richer blocks (spin wheel, survey, …) render on
+web today and are being added natively.
+
 ## Rich media (optional)
 
 To show images in notifications, add a **Notification Service Extension** target

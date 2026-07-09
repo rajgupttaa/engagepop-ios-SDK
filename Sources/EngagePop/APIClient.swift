@@ -22,6 +22,30 @@ final class APIClient {
         post(path: "/v1/mobile/events", body: body, completion: completion)
     }
 
+    /// Fetches the in-app campaign config for the site.
+    func fetchConfig(siteKey: String, completion: @escaping (Result<MobileConfigResponse, Error>) -> Void) {
+        let url = config.apiBaseURL.appendingPathComponent("/v1/mobile/config/\(siteKey)")
+        var request = URLRequest(url: url)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        session.dataTask(with: request) { data, response, error in
+            if let error = error {
+                completion(.failure(error))
+                return
+            }
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            guard (200..<300).contains(status), let data = data else {
+                completion(.failure(EngagePopError.http(status)))
+                return
+            }
+            do {
+                let decoded = try JSONDecoder().decode(MobileConfigResponse.self, from: data)
+                completion(.success(decoded))
+            } catch {
+                completion(.failure(error))
+            }
+        }.resume()
+    }
+
     // MARK: - Internals
 
     private func post<T: Encodable>(

@@ -14,12 +14,13 @@ final class DeviceRegistrar {
     }
 
     func register(token: String) {
+        let attrs = storage.attributes
         let body = RegisterRequest(
             siteKey: config.siteKey,
             appKey: config.appKey,
             platform: EngagePopInfo.platform,
             token: token,
-            attributes: nil, // identify() attributes arrive in Phase 2
+            attributes: attrs.isEmpty ? nil : attrs, // carry identify() attrs so targeting works from first register
             locale: Locale.current.identifier,
             timezone: TimeZone.current.identifier,
             appVersion: DeviceRegistrar.appVersion(),

@@ -26,21 +26,45 @@ struct RegisterRequest: Encodable {
     }
 }
 
-/// A single native analytics event (Phase 1: push opens only).
+/// A single native data-layer / analytics event. Fields are per-type; unset
+/// optionals are omitted from the JSON (Swift's synthesized `encodeIfPresent`).
 struct MobileEvent: Encodable {
     let type: String
-    let nid: Int64
+    var nid: Int64? = nil
+    var attributes: [String: String]? = nil
+    var event: String? = nil
+    var product: String? = nil
+    var name: String? = nil
+    var location: String? = nil
+    var url: String? = nil
+    var value: Double? = nil
+    var order: String? = nil
+    var campaignID: Int64? = nil
+    // In-app popup analytics + lead capture.
+    var variant: String? = nil
+    var label: String? = nil
+    var email: String? = nil
+    var fields: [String: String]? = nil
+
+    enum CodingKeys: String, CodingKey {
+        case type, nid, attributes, event, product, name, location, url, value, order
+        case campaignID = "campaign_id"
+        case variant, label, email, fields
+    }
 }
 
-/// Request body for `POST /v1/mobile/events`.
+/// Request body for `POST /v1/mobile/events`. `token` lets the server apply an
+/// identify to the right device.
 struct MobileEventsRequest: Encodable {
     let siteKey: String
     let appKey: String
+    var token: String? = nil
     let events: [MobileEvent]
 
     enum CodingKeys: String, CodingKey {
         case siteKey = "site_key"
         case appKey = "app_key"
+        case token
         case events
     }
 }

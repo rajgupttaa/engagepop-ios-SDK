@@ -7,6 +7,16 @@ final class Storage {
     private let defaults: UserDefaults
     private enum Keys {
         static let lastToken = "engagepop.lastPushToken"
+        static let attributes = "engagepop.attributes"
+        static let visitorID = "engagepop.visitorID"
+        static let subscribed = "engagepop.subscribed"
+    }
+
+    /// Set once the device submits an email — used by the `subscribed` audience
+    /// condition (mirrors the web `ep_subscribed` flag).
+    var subscribed: Bool {
+        get { defaults.bool(forKey: Keys.subscribed) }
+        set { defaults.set(newValue, forKey: Keys.subscribed) }
     }
 
     init(defaults: UserDefaults = .standard) {
@@ -18,8 +28,31 @@ final class Storage {
         set { defaults.set(newValue, forKey: Keys.lastToken) }
     }
 
+    /// The identify() attribute store, persisted so it survives launches and can
+    /// be included on the next register.
+    var attributes: [String: String] {
+        get { (defaults.dictionary(forKey: Keys.attributes) as? [String: String]) ?? [:] }
+        set { defaults.set(newValue, forKey: Keys.attributes) }
+    }
+
+    /// A stable per-install id used for deterministic A/B bucketing (so a device
+    /// always sees the same variant). Generated once, then persisted.
+    var visitorID: String {
+        if let existing = defaults.string(forKey: Keys.visitorID) { return existing }
+        let id = "v_" + UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+        defaults.set(id, forKey: Keys.visitorID)
+        return id
+    }
+
+    /// Clears identify attributes (reset), keeping the push token — the device is
+    /// still registered, it's just no longer identified as a known user.
+    func clearAttributes() {
+        defaults.removeObject(forKey: Keys.attributes)
+    }
+
     func clear() {
         defaults.removeObject(forKey: Keys.lastToken)
+        defaults.removeObject(forKey: Keys.attributes)
     }
 }
 
