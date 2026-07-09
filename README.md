@@ -1,0 +1,129 @@
+# EngagePop iOS SDK
+
+Native push notifications for your iOS app, powered by [EngagePop](https://engagepop.com).
+
+- Request notification permission and register the device with EngagePop
+- Receive and display notifications (foreground + background)
+- Track opens and route deep links
+- Rich-media (image) notifications via an optional Notification Service Extension
+
+Requires iOS 13+. Swift 5.9+.
+
+## Before you start
+
+In the EngagePop dashboard, open **Mobile Apps → Register app** and create an
+iOS app with your bundle id + APNs auth key (`.p8`). You'll get two keys:
+
+- **Site key** — `ep_…` (your account's public key)
+- **App key** — `epm_…` (this app)
+
+## Install
+
+### Swift Package Manager
+
+In Xcode: **File → Add Package Dependencies…** and enter:
+
+```
+https://github.com/engagepop/engagepop-ios
+```
+
+Or in `Package.swift`:
+
+```swift
+.package(url: "https://github.com/engagepop/engagepop-ios", from: "0.1.0")
+```
+
+### CocoaPods
+
+```ruby
+pod 'EngagePop', '~> 0.1'
+```
+
+## Setup
+
+1. Enable the **Push Notifications** capability on your app target, and add
+   **Background Modes → Remote notifications**.
+
+2. Configure the SDK as early as possible and ask for permission:
+
+```swift
+import EngagePop
+
+// e.g. in AppDelegate.application(_:didFinishLaunchingWithOptions:)
+EngagePop.configure(siteKey: "ep_…", appKey: "epm_…")
+EngagePop.requestPushAuthorization()
+
+// Route taps that carry a deep link:
+EngagePop.shared.deepLinkHandler = { url in
+    // navigate to `url`
+}
+```
+
+3. Forward the two APNs callbacks from your `UIApplicationDelegate`:
+
+```swift
+func application(_ application: UIApplication,
+                 didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+    EngagePop.setDeviceToken(deviceToken)
+}
+
+func application(_ application: UIApplication,
+                 didFailToRegisterForRemoteNotificationsWithError error: Error) {
+    EngagePop.handleRegistrationError(error)
+}
+```
+
+That's it — the SDK installs itself as the `UNUserNotificationCenter` delegate
+(chaining to any delegate you already set), shows foreground notifications, and
+reports opens.
+
+## Rich media (optional)
+
+To show images in notifications, add a **Notification Service Extension** target
+and make its service class subclass ours:
+
+```swift
+import EngagePop
+
+class NotificationService: EngagePopNotificationService {}
+```
+
+## SwiftUI apps
+
+Use an `@UIApplicationDelegateAdaptor` to reach the APNs callbacks above, or call
+`EngagePop.configure(…)` / `requestPushAuthorization()` from your `App.init()`.
+
+## Testing against a local edge
+
+Point the SDK at a non-production delivery plane:
+
+```swift
+EngagePop.configure(EngagePopConfig(
+    siteKey: "ep_…", appKey: "epm_…",
+    apiBaseURL: URL(string: "http://localhost:8080")!,
+    debugLogging: true
+))
+```
+
+Use an **APNs sandbox** app (development build) — register the app in the
+dashboard with environment **Sandbox**.
+
+## Notes
+
+- The APNs device token is not a secret (Apple issues it to your app), so it's
+  stored in `UserDefaults`. If you prefer, wipe it on logout with your own logic.
+- Phase 1 covers push. Analytics identify/track and native in-app messages land
+  in later SDK versions.
+
+## Publishing (maintainers)
+
+This package is developed inside the EngagePop monorepo under `sdks/ios`. SPM
+requires `Package.swift` at a repository root, so releases are published by
+mirroring this directory to the public `engagepop-ios` repo (git subtree) and
+tagging there:
+
+```bash
+git subtree split --prefix=sdks/ios -b ios-release
+git push git@github.com:engagepop/engagepop-ios.git ios-release:main
+# then tag vX.Y.Z on that repo for SPM + push the podspec to the CocoaPods trunk
+```
