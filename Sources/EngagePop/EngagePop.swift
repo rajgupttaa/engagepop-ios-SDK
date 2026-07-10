@@ -74,6 +74,15 @@ public final class EngagePop {
         let inboxDefaults = config.appGroupIdentifier.flatMap { UserDefaults(suiteName: $0) } ?? .standard
         self.inbox = Inbox(defaults: inboxDefaults)
 
+        // Mirror the credentials into the App Group so the Notification Service
+        // Extension (a separate process) can send push_delivered receipts.
+        if let group = config.appGroupIdentifier, let shared = UserDefaults(suiteName: group) {
+            shared.set(config.siteKey, forKey: SharedKeys.siteKey)
+            shared.set(config.appKey, forKey: SharedKeys.appKey)
+            shared.set(config.apiBaseURL.absoluteString, forKey: SharedKeys.apiBaseURL)
+            shared.set(storage.visitorID, forKey: SharedKeys.visitorID)
+        }
+
         #if canImport(UserNotifications)
         let coord = PushCoordinator(config: config)
         coord.onDeepLink = { [weak self] url in self?.deepLinkHandler?(url) }
@@ -201,6 +210,10 @@ public final class EngagePop {
             if let data = try? JSONEncoder().encode(body) {
                 outbox.enqueue(path: "/v1/mobile/register", body: data)
                 self.storage.lastPushToken = token
+                // Keep the NSE's copy current so delivery receipts carry the token.
+                if let group = config.appGroupIdentifier, let shared = UserDefaults(suiteName: group) {
+                    shared.set(token, forKey: SharedKeys.pushToken)
+                }
             }
         }
     }

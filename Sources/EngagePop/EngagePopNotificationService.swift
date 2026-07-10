@@ -21,6 +21,14 @@ open class EngagePopNotificationService: UNNotificationServiceExtension {
     /// `override init() { super.init(); EngagePopNotificationService.appGroupIdentifier = "group.com.you.app" }`
     public static var appGroupIdentifier: String?
 
+    /// Credentials for the `push_delivered` receipt. Normally you set nothing:
+    /// the main app mirrors them into the App Group on `configure()` and the NSE
+    /// reads them from there. Apps without an App Group can set these statics in
+    /// the NSE subclass instead (they win over the App Group copies).
+    public static var siteKey: String?
+    public static var appKey: String?
+    public static var apiBaseURL: URL?
+
     open override func didReceive(
         _ request: UNNotificationRequest,
         withContentHandler contentHandler: @escaping (UNNotificationContent) -> Void
@@ -36,6 +44,13 @@ open class EngagePopNotificationService: UNNotificationServiceExtension {
             Inbox(defaults: shared).add(
                 EngagePopMessage.from(payload: payload, title: request.content.title, body: request.content.body)
             )
+        }
+
+        // The NSE runs for every push (mutable-content:1), so this is the one
+        // place a "delivered" receipt can be reported even when the app never
+        // opens. Fire-and-forget: delivery of the notification is never delayed.
+        if payload.isEngagePop, let nid = payload.notificationID {
+            postDeliveryReceipt(nid: nid)
         }
 
         guard let mutable = mutable, let imageURL = payload.imageURL else {
@@ -56,6 +71,35 @@ open class EngagePopNotificationService: UNNotificationServiceExtension {
         if let handler = contentHandler, let content = bestAttempt {
             handler(content)
         }
+    }
+
+    /// Best-effort `push_delivered` receipt to `/v1/mobile/events`. The NSE is a
+    /// separate process: no Outbox, no retry — the extension may be killed within
+    /// seconds, so a lost receipt is acceptable (delivered is a rate, not a ledger).
+    private func postDeliveryReceipt(nid: Int64) {
+        let shared = Self.appGroupIdentifier.flatMap { UserDefaults(suiteName: $0) }
+        guard
+            let siteKey = Self.siteKey ?? shared?.string(forKey: SharedKeys.siteKey),
+            let appKey = Self.appKey ?? shared?.string(forKey: SharedKeys.appKey)
+        else { return } // not configured for receipts — nothing to send
+        let base = Self.apiBaseURL
+            ?? shared?.string(forKey: SharedKeys.apiBaseURL).flatMap(URL.init(string:))
+            ?? URL(string: "https://edge.engagepop.com")!
+
+        let req = MobileEventsRequest(
+            siteKey: siteKey, appKey: appKey,
+            token: shared?.string(forKey: SharedKeys.pushToken),
+            visitorId: shared?.string(forKey: SharedKeys.visitorID),
+            events: [MobileEvent(type: "push_delivered", nid: nid)]
+        )
+        guard let body = try? JSONEncoder().encode(req) else { return }
+
+        var urlRequest = URLRequest(url: base.appendingPathComponent("v1/mobile/events"))
+        urlRequest.httpMethod = "POST"
+        urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        urlRequest.httpBody = body
+        urlRequest.timeoutInterval = 10
+        URLSession.shared.dataTask(with: urlRequest).resume()
     }
 
     private func downloadAttachment(

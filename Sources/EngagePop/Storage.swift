@@ -62,3 +62,14 @@ final class Storage {
 func hexEncode(_ data: Data) -> String {
     data.map { String(format: "%02x", $0) }.joined()
 }
+
+/// Keys the main app mirrors into the App Group defaults so the Notification
+/// Service Extension — a separate process that can't see the app's config or
+/// `.standard` defaults — can send delivery receipts (`push_delivered`).
+enum SharedKeys {
+    static let siteKey = "engagepop.shared.siteKey"
+    static let appKey = "engagepop.shared.appKey"
+    static let apiBaseURL = "engagepop.shared.apiBaseURL"
+    static let pushToken = "engagepop.shared.pushToken"
+    static let visitorID = "engagepop.shared.visitorID"
+}

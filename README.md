@@ -168,6 +168,29 @@ import EngagePop
 class NotificationService: EngagePopNotificationService {}
 ```
 
+## Delivery receipts
+
+With the NSE in place, the SDK reports a **delivered** receipt for every push
+that reaches the device — the dashboard shows the full funnel
+Sent → Delivered → Opened. No extra code when you share an App Group (above):
+`configure()` mirrors the credentials there and the NSE picks them up.
+
+Without an App Group, set the credentials in your NSE subclass instead:
+
+```swift
+class NotificationService: EngagePopNotificationService {
+    override init() {
+        super.init()
+        EngagePopNotificationService.siteKey = "ep_…"
+        EngagePopNotificationService.appKey = "epm_…"
+        // EngagePopNotificationService.apiBaseURL = URL(string: "http://localhost:8080")! // non-production edge only
+    }
+}
+```
+
+Receipts are best-effort (the extension is short-lived); treat Delivered as a
+rate, not a ledger.
+
 ## SwiftUI apps
 
 Use an `@UIApplicationDelegateAdaptor` to reach the APNs callbacks above, or call
