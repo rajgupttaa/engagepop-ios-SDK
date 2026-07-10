@@ -16,6 +16,11 @@ open class EngagePopNotificationService: UNNotificationServiceExtension {
     private var contentHandler: ((UNNotificationContent) -> Void)?
     private var bestAttempt: UNMutableNotificationContent?
 
+    /// Set this (in your NSE subclass) to the App Group your app shares, so
+    /// notifications delivered in the background are also captured into the inbox:
+    /// `override init() { super.init(); EngagePopNotificationService.appGroupIdentifier = "group.com.you.app" }`
+    public static var appGroupIdentifier: String?
+
     open override func didReceive(
         _ request: UNNotificationRequest,
         withContentHandler contentHandler: @escaping (UNNotificationContent) -> Void
@@ -25,6 +30,14 @@ open class EngagePopNotificationService: UNNotificationServiceExtension {
         bestAttempt = mutable
 
         let payload = EngagePopPayload(userInfo: request.content.userInfo)
+
+        // Capture into the shared inbox (the app reads the same App Group store).
+        if payload.isEngagePop, let group = Self.appGroupIdentifier, let shared = UserDefaults(suiteName: group) {
+            Inbox(defaults: shared).add(
+                EngagePopMessage.from(payload: payload, title: request.content.title, body: request.content.body)
+            )
+        }
+
         guard let mutable = mutable, let imageURL = payload.imageURL else {
             contentHandler(request.content)
             return

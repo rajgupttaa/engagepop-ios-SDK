@@ -112,9 +112,7 @@ final class InAppCoordinator {
         event.label = label
         event.email = email
         if let email = email { event.fields = ["email": email] }
-        api.sendEvents(MobileEventsRequest(
-            siteKey: config.siteKey, appKey: config.appKey, token: storage.lastPushToken, events: [event]
-        ))
+        EngagePop.reportEvents([event])
     }
 
     static func topViewController() -> UIViewController? {

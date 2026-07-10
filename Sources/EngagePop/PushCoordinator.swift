@@ -11,14 +11,12 @@ import UserNotifications
 /// It chains to any delegate the app had already set, so installing the SDK
 /// never silently breaks the app's own notification handling.
 final class PushCoordinator: NSObject, UNUserNotificationCenterDelegate {
-    private let api: APIClient
     private let config: EngagePopConfig
     /// The delegate that was installed before us (if any) — we forward to it.
     weak var previousDelegate: UNUserNotificationCenterDelegate?
     var onDeepLink: ((URL) -> Void)?
 
-    init(api: APIClient, config: EngagePopConfig) {
-        self.api = api
+    init(config: EngagePopConfig) {
         self.config = config
     }
 
@@ -27,16 +25,25 @@ final class PushCoordinator: NSObject, UNUserNotificationCenterDelegate {
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
-        // Let the app's prior delegate decide if it wants to; otherwise show it.
+        let payload = EngagePopPayload(userInfo: notification.request.content.userInfo)
+
+        // Decide per-notification (consistent with didReceive): if it's OUR push,
+        // capture it + show the foreground banner ourselves. If it's the app's
+        // own notification, defer to the delegate the app had installed.
+        if payload.isEngagePop {
+            capture(notification, payload: payload)
+            if #available(iOS 14.0, macOS 11.0, tvOS 14.0, *) {
+                completionHandler([.banner, .sound, .badge])
+            } else {
+                completionHandler([.alert, .sound, .badge])
+            }
+            return
+        }
         if let prev = previousDelegate,
            prev.responds(to: #selector(UNUserNotificationCenterDelegate.userNotificationCenter(_:willPresent:withCompletionHandler:))) {
             prev.userNotificationCenter?(center, willPresent: notification, withCompletionHandler: completionHandler)
-            return
-        }
-        if #available(iOS 14.0, macOS 11.0, tvOS 14.0, *) {
-            completionHandler([.banner, .sound, .badge])
         } else {
-            completionHandler([.alert, .sound, .badge])
+            completionHandler([])
         }
     }
 
@@ -45,11 +52,12 @@ final class PushCoordinator: NSObject, UNUserNotificationCenterDelegate {
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
-        let userInfo = response.notification.request.content.userInfo
-        let payload = EngagePopPayload(userInfo: userInfo)
+        let content = response.notification.request.content
+        let payload = EngagePopPayload(userInfo: content.userInfo)
 
         if let nid = payload.notificationID {
-            trackOpen(nid: nid)
+            capture(response.notification, payload: payload)
+            EngagePop.reportEvents([MobileEvent(type: "push_open", nid: nid)])
             if let url = payload.url {
                 // Route on the main thread — the host app typically navigates UI.
                 DispatchQueue.main.async { [weak self] in self?.onDeepLink?(url) }
@@ -65,13 +73,12 @@ final class PushCoordinator: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    private func trackOpen(nid: Int64) {
-        let body = MobileEventsRequest(
-            siteKey: config.siteKey,
-            appKey: config.appKey,
-            events: [MobileEvent(type: "push_open", nid: nid)]
+    /// Record an EngagePop notification into the local inbox (de-duped by id).
+    private func capture(_ notification: UNNotification, payload: EngagePopPayload) {
+        let content = notification.request.content
+        EngagePop.shared.inbox?.add(
+            EngagePopMessage.from(payload: payload, title: content.title, body: content.body)
         )
-        api.sendEvents(body)
     }
 }
 #endif

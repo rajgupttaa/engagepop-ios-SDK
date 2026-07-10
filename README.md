@@ -109,6 +109,45 @@ The native renderer covers the common blocks (heading, text, image, button,
 email capture, divider, spacer); richer blocks (spin wheel, survey, …) render on
 web today and are being added natively.
 
+## Notification inbox / bell
+
+The SDK keeps a local history of notifications so you can build an in-app
+inbox/bell without storing anything yourself:
+
+```swift
+let messages = EngagePop.shared.inbox?.messages ?? []   // newest first
+let unread   = EngagePop.shared.inbox?.unreadCount ?? 0  // bind to a badge
+
+EngagePop.shared.inbox?.markRead(message.id)
+EngagePop.shared.inbox?.markAllRead()
+EngagePop.shared.inbox?.remove(message.id)
+EngagePop.shared.inbox?.clear()
+
+// Refresh your badge when it changes:
+NotificationCenter.default.addObserver(forName: Inbox.didChangeNotification, object: nil, queue: .main) { _ in
+    // reload your bell
+}
+```
+
+Out of the box the inbox captures notifications **shown in the foreground** and
+ones the user **taps**. To also capture notifications delivered while the app is
+in the background, share an **App Group** between your app and its Notification
+Service Extension:
+
+```swift
+// App:
+EngagePop.configure(EngagePopConfig(siteKey: "ep_…", appKey: "epm_…",
+                                    appGroupIdentifier: "group.com.you.app"))
+
+// NSE subclass:
+class NotificationService: EngagePopNotificationService {
+    override init() {
+        super.init()
+        EngagePopNotificationService.appGroupIdentifier = "group.com.you.app"
+    }
+}
+```
+
 ## Rich media (optional)
 
 To show images in notifications, add a **Notification Service Extension** target

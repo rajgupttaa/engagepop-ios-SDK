@@ -33,7 +33,7 @@ public final class EngagePop {
 
     private var config: EngagePopConfig?
     private var api: APIClient?
-    private var registrar: DeviceRegistrar?
+    private var outbox: Outbox?
     private let storage = Storage()
     #if canImport(UserNotifications)
     private var coordinator: PushCoordinator?
@@ -41,6 +41,9 @@ public final class EngagePop {
     #if canImport(UIKit)
     private var inApp: InAppCoordinator?
     #endif
+
+    /// The in-app notification history (bell / inbox). Available after `configure`.
+    public private(set) var inbox: Inbox?
 
     /// Called with the deep-link URL when the user taps an EngagePop push that
     /// carries one. Set this to route the user to the right screen.
@@ -63,12 +66,16 @@ public final class EngagePop {
     private func applyConfig(_ config: EngagePopConfig) {
         self.config = config
         EPLog.enabled = config.debugLogging
-        let api = APIClient(config: config)
-        self.api = api
-        self.registrar = DeviceRegistrar(config: config, api: api, storage: storage)
+        self.api = APIClient(config: config)
+
+        let outbox = Outbox(config: config)
+        self.outbox = outbox
+
+        let inboxDefaults = config.appGroupIdentifier.flatMap { UserDefaults(suiteName: $0) } ?? .standard
+        self.inbox = Inbox(defaults: inboxDefaults)
 
         #if canImport(UserNotifications)
-        let coord = PushCoordinator(api: api, config: config)
+        let coord = PushCoordinator(config: config)
         coord.onDeepLink = { [weak self] url in self?.deepLinkHandler?(url) }
         // Preserve any delegate the app already installed so we don't clobber it.
         let center = UNUserNotificationCenter.current()
@@ -78,13 +85,52 @@ public final class EngagePop {
         #endif
 
         #if canImport(UIKit)
-        let inApp = InAppCoordinator(config: config, api: api, storage: storage)
+        let inApp = InAppCoordinator(config: config, api: api!, storage: storage)
         self.inApp = inApp
         inApp.refresh() // check for an in-app popup to show
+        observeForeground()
         #endif
+
+        // Drain anything a previous launch couldn't deliver (offline at launch).
+        outbox.flush()
 
         EPLog.debug("configured for site \(config.siteKey)")
     }
+
+    /// Flush the outbox when the app returns to the foreground (retries anything
+    /// that failed while offline / backgrounded).
+    private func observeForeground() {
+        #if canImport(UIKit)
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification, object: nil, queue: nil
+        ) { [weak self] _ in self?.outbox?.flush() }
+        #endif
+    }
+
+    // MARK: - Event plumbing (serialized through the outbox)
+
+    /// Build + enqueue an events request, injecting the device token + stable
+    /// visitor id. Runs on the outbox's serial queue so token/attribute reads
+    /// never race with writes.
+    private func enqueueEvents(_ events: [MobileEvent]) {
+        guard let config = config, let outbox = outbox else {
+            EPLog.error("event before configure()")
+            return
+        }
+        outbox.serial {
+            let req = MobileEventsRequest(
+                siteKey: config.siteKey, appKey: config.appKey,
+                token: self.storage.lastPushToken, visitorId: self.storage.visitorID, events: events
+            )
+            if let body = try? JSONEncoder().encode(req) {
+                outbox.enqueue(path: "/v1/mobile/events", body: body)
+            }
+        }
+    }
+
+    /// Internal entry point coordinators use to report events (push opens,
+    /// in-app funnel), so token/visitor injection + serialization live in one place.
+    static func reportEvents(_ events: [MobileEvent]) { shared.enqueueEvents(events) }
 
     /// Re-check for in-app popups to show (e.g. after a screen change or on
     /// returning to the foreground). Safe to call often; frequency rules apply.
@@ -129,13 +175,32 @@ public final class EngagePop {
     }
 
     private func setDeviceToken(_ deviceToken: Data) {
-        guard let registrar = registrar else {
+        guard let config = config, let outbox = outbox else {
             EPLog.error("setDeviceToken called before configure()")
             return
         }
         let token = hexEncode(deviceToken)
-        EPLog.debug("apns token \(token.prefix(12))…")
-        registrar.register(token: token)
+        outbox.serial {
+            // Skip a redundant re-register when the token hasn't changed (iOS
+            // calls this every launch). The outbox guarantees the first register
+            // eventually lands, so an optimistic save here is safe.
+            guard token != self.storage.lastPushToken else {
+                EPLog.debug("apns token unchanged — skipping re-register")
+                return
+            }
+            EPLog.debug("apns token \(token.prefix(12))…")
+            let attrs = self.storage.attributes
+            let body = RegisterRequest(
+                siteKey: config.siteKey, appKey: config.appKey, platform: EngagePopInfo.platform,
+                token: token, attributes: attrs.isEmpty ? nil : attrs,
+                locale: Locale.current.identifier, timezone: TimeZone.current.identifier,
+                appVersion: DeviceInfo.appVersion(), sdkVersion: EngagePopInfo.sdkVersion
+            )
+            if let data = try? JSONEncoder().encode(body) {
+                outbox.enqueue(path: "/v1/mobile/register", body: data)
+                self.storage.lastPushToken = token
+            }
+        }
     }
 
     /// Forward errors from
@@ -153,18 +218,18 @@ public final class EngagePop {
     }
 
     private func identify(_ attributes: [String: String]) {
-        guard let config = config, let api = api else {
+        guard let outbox = outbox else {
             EPLog.error("identify called before configure()")
             return
         }
-        var merged = storage.attributes
-        for (k, v) in attributes { merged[k] = v }
-        storage.attributes = merged
-        let event = MobileEvent(type: "identify", attributes: merged)
-        api.sendEvents(MobileEventsRequest(
-            siteKey: config.siteKey, appKey: config.appKey,
-            token: storage.lastPushToken, events: [event]
-        ))
+        // Serialize the read-modify-write so concurrent identify() calls can't
+        // lose updates.
+        outbox.serial {
+            var merged = self.storage.attributes
+            for (k, v) in attributes { merged[k] = v }
+            self.storage.attributes = merged
+            self.enqueueEvents([MobileEvent(type: "identify", attributes: merged)])
+        }
     }
 
     /// Record a custom event (e.g. a purchase or signup) — can drive EngagePop's
@@ -174,13 +239,11 @@ public final class EngagePop {
     }
 
     private func track(_ event: String, properties: [String: String]?) {
-        guard let config = config, let api = api else { return }
         let p = properties ?? [:]
-        let ev = MobileEvent(
+        enqueueEvents([MobileEvent(
             type: "track", event: event,
             product: p["product"], name: p["name"], location: p["location"], url: p["url"]
-        )
-        api.sendEvents(MobileEventsRequest(siteKey: config.siteKey, appKey: config.appKey, events: [ev]))
+        )])
     }
 
     /// Record a purchase. `value` is revenue; `order` an optional reference; pass
@@ -190,9 +253,7 @@ public final class EngagePop {
     }
 
     private func convert(value: Double, order: String?, campaignID: Int64?) {
-        guard let config = config, let api = api else { return }
-        let ev = MobileEvent(type: "convert", value: value, order: order, campaignID: campaignID)
-        api.sendEvents(MobileEventsRequest(siteKey: config.siteKey, appKey: config.appKey, events: [ev]))
+        enqueueEvents([MobileEvent(type: "convert", value: value, order: order, campaignID: campaignID)])
         // Stop-after-convert frequency capping for the attributed campaign.
         #if canImport(UIKit)
         if let id = campaignID { inApp?.recordConvert(campaignID: id) }
@@ -200,8 +261,17 @@ public final class EngagePop {
     }
 
     /// Forget the current user's identify attributes (e.g. on logout). The device
-    /// stays registered for push.
+    /// stays registered for push, but is de-associated on the server too so a
+    /// shared device doesn't inherit the previous user's targeting.
     public static func reset() {
-        shared.storage.clearAttributes()
+        shared.reset()
+    }
+
+    private func reset() {
+        guard let outbox = outbox else { return }
+        outbox.serial {
+            self.storage.clearAttributes()
+            self.enqueueEvents([MobileEvent(type: "reset")])
+        }
     }
 }

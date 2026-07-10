@@ -59,12 +59,14 @@ struct MobileEventsRequest: Encodable {
     let siteKey: String
     let appKey: String
     var token: String? = nil
+    var visitorId: String? = nil
     let events: [MobileEvent]
 
     enum CodingKeys: String, CodingKey {
         case siteKey = "site_key"
         case appKey = "app_key"
         case token
+        case visitorId = "visitor_id"
         case events
     }
 }
