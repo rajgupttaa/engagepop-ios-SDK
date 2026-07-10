@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name             = "EngagePop"
-  s.version          = "0.2.3"
+  s.version          = "0.2.4"
   s.summary          = "EngagePop iOS SDK — native push notifications."
   s.description      = <<-DESC
     Add EngagePop native push to your iOS app: request permission, register the
