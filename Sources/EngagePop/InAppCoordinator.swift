@@ -48,6 +48,15 @@ final class InAppCoordinator {
                 continue
             }
 
+            // Holdout arm: log the exposure at the moment the popup would have
+            // shown (mirrors the web loader), count the "show" for frequency
+            // parity, and never render.
+            if variant?.holdout == true {
+                send(type: "impression", popup: popup)
+                gate.recordShow(campaignID: popup.campaignID)
+                return
+            }
+
             let delay = triggerDelay(campaign.triggers)
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
                 self?.present(popup)

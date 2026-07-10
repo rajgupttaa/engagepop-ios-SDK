@@ -5,6 +5,8 @@ struct ABTest {
     struct Variant {
         let key: String
         let split: Int
+        /// Holdout arm: measured (exposure impression) but never rendered.
+        var holdout: Bool = false
         let config: JSONValue? // nil = inherit the base config
     }
     let variants: [Variant]
@@ -16,6 +18,7 @@ struct ABTest {
             return Variant(
                 key: key,
                 split: Int(item.double("split", 0)),
+                holdout: item.bool("holdout", false),
                 config: item["config"].flatMap { if case .null = $0 { return nil } else { return $0 } }
             )
         }
