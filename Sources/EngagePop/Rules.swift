@@ -42,6 +42,8 @@ struct RuleContext {
     var device: String      // mobile | tablet
     var country: String?    // ISO-2, if known
     var subscribed: Bool
+    /// The identify() attribute store, for "attr:<key>" conditions.
+    var attributes: [String: String] = [:]
 }
 
 /// Evaluates audience conditions. Fields a native app can't know (page, referrer,
@@ -59,7 +61,12 @@ enum Audience {
         case "device": actual = ctx.device
         case "country": actual = ctx.country ?? ""
         case "subscribed": actual = ctx.subscribed ? "yes" : "no"
-        default: return true // unsupported field on native — don't block
+        default:
+            // "attr:<key>" matches the identify() store (mirrors the web
+            // loader's visitorAttrs conditions). Other fields a native app
+            // can't know (page/referrer/utm_*) never block.
+            guard c.field.hasPrefix("attr:") else { return true }
+            actual = ctx.attributes[String(c.field.dropFirst(5))] ?? ""
         }
         let expect = c.value.lowercased()
         let got = actual.lowercased()

@@ -103,6 +103,31 @@ final class RendererTests: XCTestCase {
         XCTAssertFalse(Audience.matches(t, RuleContext(device: "mobile", country: nil, subscribed: true)))
     }
 
+    func testAudienceAttributeConditions() {
+        // "attr:<key>" matches the identify() store; a missing key is "".
+        let t = Targeting(
+            frequency: .init(mode: "every", max: 0, stopOnConvert: false),
+            matchAll: true,
+            conditions: [.init(field: "attr:plan", op: "is", value: "pro")]
+        )
+        XCTAssertTrue(Audience.matches(t, RuleContext(
+            device: "mobile", country: nil, subscribed: false, attributes: ["plan": "pro"]
+        )))
+        XCTAssertFalse(Audience.matches(t, RuleContext(
+            device: "mobile", country: nil, subscribed: false, attributes: ["plan": "free"]
+        )))
+        XCTAssertFalse(Audience.matches(t, RuleContext(
+            device: "mobile", country: nil, subscribed: false
+        )))
+        // is_not against a missing attribute matches ("" != "pro").
+        let tNot = Targeting(
+            frequency: .init(mode: "every", max: 0, stopOnConvert: false),
+            matchAll: true,
+            conditions: [.init(field: "attr:plan", op: "is_not", value: "pro")]
+        )
+        XCTAssertTrue(Audience.matches(tNot, RuleContext(device: "mobile", country: nil, subscribed: false)))
+    }
+
     func testAudienceIgnoresUnsupportedFields() {
         // A page/utm condition a native app can't evaluate must not block.
         let t = Targeting(

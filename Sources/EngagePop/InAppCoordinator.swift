@@ -58,7 +58,10 @@ final class InAppCoordinator {
 
     private func ruleContext() -> RuleContext {
         let device = UIDevice.current.userInterfaceIdiom == .pad ? "tablet" : "mobile"
-        return RuleContext(device: device, country: nil, subscribed: storage.subscribed)
+        return RuleContext(
+            device: device, country: nil, subscribed: storage.subscribed,
+            attributes: storage.attributes // identify() store, for attr:<key> conditions
+        )
     }
 
     /// Native-applicable triggers: `load` (0s) and `delay` (seconds). Web-only
