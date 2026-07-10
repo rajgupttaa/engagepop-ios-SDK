@@ -100,6 +100,9 @@ final class InAppCoordinator {
         }
         vc.onSubmit = { [weak self] email in
             self?.storage.subscribed = true
+            // A form submit IS the conversion for "stop after convert" (matches
+            // the web loader) — otherwise the popup reappears next session.
+            self?.gate.recordConvert(campaignID: popup.campaignID)
             self?.send(type: "submit", popup: popup, email: email)
         }
 
