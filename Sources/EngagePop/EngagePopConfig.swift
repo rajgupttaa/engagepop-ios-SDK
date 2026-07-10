@@ -13,24 +13,31 @@ public struct EngagePopConfig {
     /// Optional App Group id shared with your Notification Service Extension, so
     /// the inbox also captures notifications delivered in the background.
     public let appGroupIdentifier: String?
+    /// When true (default), the SDK shows an eligible in-app popup automatically
+    /// on launch. Set false to control placement yourself — the popup then only
+    /// appears when you call ``EngagePop/refreshInAppMessages()`` (e.g. on the
+    /// screens where a popup is appropriate).
+    public let autoShowInAppMessages: Bool
 
     public init(
         siteKey: String,
         appKey: String,
         apiBaseURL: URL = URL(string: "https://edge.engagepop.com")!,
         debugLogging: Bool = false,
-        appGroupIdentifier: String? = nil
+        appGroupIdentifier: String? = nil,
+        autoShowInAppMessages: Bool = true
     ) {
         self.siteKey = siteKey
         self.appKey = appKey
         self.apiBaseURL = apiBaseURL
         self.debugLogging = debugLogging
         self.appGroupIdentifier = appGroupIdentifier
+        self.autoShowInAppMessages = autoShowInAppMessages
     }
 }
 
 enum EngagePopInfo {
     /// Sent as `sdk_version` on register so the dashboard can see SDK adoption.
-    static let sdkVersion = "0.2.0"
+    static let sdkVersion = "0.2.1"
     static let platform = "ios"
 }

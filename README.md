@@ -99,9 +99,18 @@ Once configured, the SDK automatically fetches your published **popup** campaign
 and shows the first eligible one (respecting A/B variants, audience conditions,
 and frequency rules). `{{merge tags}}` fill from the identify attributes above.
 
-Call this to re-check after a screen change or when returning to the foreground:
+The popup shows as a modal **over your current screen** (like a website popup) —
+the SDK handles presentation, you don't position it.
+
+**Control where/when it appears.** By default a popup can appear on launch on
+whatever screen is showing. To control placement, turn off auto-show and trigger
+popups only where appropriate:
 
 ```swift
+EngagePop.configure(EngagePopConfig(siteKey: "ep_…", appKey: "epm_…",
+                                    autoShowInAppMessages: false))
+
+// …then, on a screen where a popup is OK:
 EngagePop.refreshInAppMessages()
 ```
 

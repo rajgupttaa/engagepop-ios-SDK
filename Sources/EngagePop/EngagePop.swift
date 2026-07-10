@@ -87,7 +87,9 @@ public final class EngagePop {
         #if canImport(UIKit)
         let inApp = InAppCoordinator(config: config, api: api!, storage: storage)
         self.inApp = inApp
-        inApp.refresh() // check for an in-app popup to show
+        // Auto-show a popup on launch only if the app opted in (default). Apps
+        // that want to control placement call refreshInAppMessages() themselves.
+        if config.autoShowInAppMessages { inApp.refresh() }
         observeForeground()
         #endif
 
