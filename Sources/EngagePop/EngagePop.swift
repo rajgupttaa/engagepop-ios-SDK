@@ -69,6 +69,9 @@ public final class EngagePop {
         self.api = APIClient(config: config)
 
         let outbox = Outbox(config: config)
+        // Device attestation (App Attest): the outbox attaches a session token to
+        // register/events when the server's per-app attestation mode wants one.
+        outbox.attestation = Attestation(config: config)
         self.outbox = outbox
 
         let inboxDefaults = config.appGroupIdentifier.flatMap { UserDefaults(suiteName: $0) } ?? .standard

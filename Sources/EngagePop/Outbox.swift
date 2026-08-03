@@ -26,6 +26,11 @@ final class Outbox {
     private var items: [Item] = []
     private var flushing = false
 
+    /// Set once at configure time. Sessions are attached at SEND time (not
+    /// enqueue) because a queued item can fire hours later, after the session
+    /// it was enqueued under expired.
+    var attestation: Attestation?
+
     private let maxItems = 500
     private let maxBackoff: TimeInterval = 300
 
@@ -84,18 +89,39 @@ final class Outbox {
 
     /// Returns true = "done with this item" (delivered, or permanently rejected).
     private func send(_ item: Item, completion: @escaping (Bool) -> Void) {
+        // Attach a fresh attest session (if the server wants one) at send time.
+        if let attestation = attestation {
+            attestation.sessionToken { token in
+                self.post(item, attestSession: token, completion: completion)
+            }
+        } else {
+            post(item, attestSession: nil, completion: completion)
+        }
+    }
+
+    private func post(_ item: Item, attestSession: String?, completion: @escaping (Bool) -> Void) {
         let url = config.apiBaseURL.appendingPathComponent(item.path)
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.httpBody = item.body
+        request.httpBody = Self.inject(attestSession: attestSession, into: item.body)
 
         session.dataTask(with: request) { _, response, error in
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             if error == nil, (200..<300).contains(status) {
                 EPLog.debug("outbox POST \(item.path) → \(status)")
                 completion(true) // delivered
+                return
+            }
+            // 403 under attestation enforcement: the session was stale/revoked.
+            // Invalidate it and retry (backoff), so the next flush re-attests.
+            // Give up after a few attempts so a genuinely rejected device can't
+            // poison the queue.
+            if error == nil, status == 403, self.attestation != nil, item.attempts < 5 {
+                EPLog.error("outbox POST \(item.path) rejected (403) — re-attesting")
+                self.attestation?.invalidateSession()
+                completion(false)
                 return
             }
             // A 4xx (other than 429 rate-limit) is a permanent client error —
@@ -107,6 +133,17 @@ final class Outbox {
             }
             completion(false) // transient — retry with backoff
         }.resume()
+    }
+
+    /// Adds "attest_session" to a serialized JSON body. The stored body stays
+    /// untouched — the token is per-attempt.
+    static func inject(attestSession: String?, into body: Data) -> Data {
+        guard let token = attestSession,
+              var json = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] else {
+            return body
+        }
+        json["attest_session"] = token
+        return (try? JSONSerialization.data(withJSONObject: json)) ?? body
     }
 
     private func trimAndPersist() {

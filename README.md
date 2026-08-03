@@ -243,3 +243,15 @@ git subtree split --prefix=sdks/ios -b ios-release
 git push git@github.com:engagepop/engagepop-ios.git ios-release:main
 # then tag vX.Y.Z on that repo for SPM + push the podspec to the CocoaPods trunk
 ```
+
+## Device attestation (App Attest)
+
+When the app's **attestation mode** is set to `monitor` or `enforce` in the
+EngagePop dashboard, the SDK automatically proves app authenticity with
+[App Attest](https://developer.apple.com/documentation/devicecheck): a one-time
+Secure Enclave key attestation, then cheap assertions that mint short-lived
+sessions attached to registrations and events. No code changes — one
+prerequisite: add the **App Attest capability** to your app target (Signing &
+Capabilities → App Attest). Simulators and iOS < 14 are skipped gracefully;
+whether unattested traffic is accepted is your dashboard policy (`monitor`
+verifies and logs without blocking, `enforce` rejects).
