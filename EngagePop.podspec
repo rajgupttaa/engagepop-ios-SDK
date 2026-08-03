@@ -14,7 +14,6 @@ Pod::Spec.new do |s|
   s.source           = { :git => "https://github.com/rajgupttaa/engagepop-ios-SDK.git", :tag => s.version.to_s }
 
   s.ios.deployment_target = "13.0"
-  s.tvos.deployment_target = "13.0"
   s.swift_version    = "5.9"
 
   s.source_files     = "Sources/EngagePop/**/*.swift"
