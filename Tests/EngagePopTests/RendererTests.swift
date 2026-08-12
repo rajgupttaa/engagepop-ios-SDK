@@ -165,6 +165,73 @@ final class RendererTests: XCTestCase {
         }
     }
 
+    func testPopupParsesNewBlocks() throws {
+        let jsonString = """
+        {
+          "puckData": {
+            "root": { "props": {} },
+            "content": [
+              { "type": "DynamicText", "props": { "template": "Hey {{name}}, {{plan|Free}} plan", "fallbackName": "Sarah", "fontWeight": "500" } },
+              { "type": "Form", "props": { "fields": [
+                  { "label": "Full Name", "type": "text", "required": true },
+                  { "label": "Email", "type": "email", "required": true }
+                ], "buttonText": "Go" } },
+              { "type": "SpinWheel", "props": { "wheelSegments": [
+                  { "label": "10% Off", "color": "#7c3aed" }, { "label": "Try Again", "color": "#ef4444" }
+                ], "spinLimit": "once", "emailGate": "before" } },
+              { "type": "DiscountReveal", "props": { "revealCode": "SAVE30", "gate": "off" } },
+              { "type": "EmailCapture", "props": { "successMessage": "Done!" } }
+            ]
+          }
+        }
+        """
+        let config = try JSONDecoder().decode(JSONValue.self, from: Data(jsonString.utf8))
+        let popup = try XCTUnwrap(Popup.parse(campaignID: 1, variant: nil, config: config))
+        XCTAssertEqual(popup.blocks.count, 5)
+
+        // DynamicText reads `template` and bakes legacy fallbacks into pipe form.
+        guard case let .text(text, _, _, _, weight) = popup.blocks[0] else { return XCTFail("expected text") }
+        XCTAssertEqual(text, "Hey {{name|Sarah}}, {{plan|Free}} plan")
+        XCTAssertEqual(weight, 500)
+        XCTAssertEqual(MergeTags.resolve(text, attributes: [:]), "Hey Sarah, Free plan")
+        XCTAssertEqual(MergeTags.resolve(text, attributes: ["name": "Ana", "plan": "Pro"]), "Hey Ana, Pro plan")
+
+        guard case let .form(form) = popup.blocks[1] else { return XCTFail("expected form") }
+        XCTAssertEqual(form.fields.map(\.name), ["full_name", "email"])
+        XCTAssertTrue(form.fields.allSatisfy(\.required))
+        XCTAssertEqual(form.buttonText, "Go")
+
+        guard case let .spinWheel(wheel) = popup.blocks[2] else { return XCTFail("expected wheel") }
+        XCTAssertEqual(wheel.segments.map(\.label), ["10% Off", "Try Again"])
+        XCTAssertEqual(wheel.spinLimit, "once")
+        XCTAssertEqual(wheel.emailGate, "before")
+
+        guard case let .discountReveal(reveal) = popup.blocks[3] else { return XCTFail("expected reveal") }
+        XCTAssertEqual(reveal.revealCode, "SAVE30")
+
+        guard case let .emailCapture(_, _, _, _, success) = popup.blocks[4] else { return XCTFail("expected capture") }
+        XCTAssertEqual(success, "Done!")
+    }
+
+    func testWheelSegmentsFallBackBelowTwo() throws {
+        let json = """
+        {"puckData":{"root":{"props":{}},"content":[
+          {"type":"SpinWheel","props":{"wheelSegments":[{"label":"Solo","color":"#000"}]}}
+        ]}}
+        """
+        let config = try JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))
+        let popup = try XCTUnwrap(Popup.parse(campaignID: 1, variant: nil, config: config))
+        guard case let .spinWheel(wheel) = popup.blocks[0] else { return XCTFail("expected wheel") }
+        XCTAssertEqual(wheel.segments.count, 2)
+    }
+
+    func testFormFieldNamesMatchWebBuilder() {
+        XCTAssertEqual(FormFieldSpec.fieldName(label: "Work Email", type: "email"), "email")
+        XCTAssertEqual(FormFieldSpec.fieldName(label: "Full Name", type: "text"), "full_name")
+        XCTAssertEqual(FormFieldSpec.fieldName(label: "Phone", type: "tel"), "phone")
+        XCTAssertEqual(FormFieldSpec.fieldName(label: "!!!", type: "text"), "field")
+    }
+
     func testTriggersAndConfigResponseDecode() throws {
         let json = """
         { "site_key": "ep_x", "campaigns": [

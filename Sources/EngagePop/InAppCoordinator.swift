@@ -91,7 +91,11 @@ final class InAppCoordinator {
 
     private func present(_ popup: Popup) {
         guard let top = InAppCoordinator.topViewController() else { return }
-        let vc = PopupViewController(popup: popup, attributes: storage.attributes)
+        let vc = PopupViewController(
+            popup: popup,
+            attributes: storage.attributes,
+            storedPrize: storage.spunPrize(campaignID: popup.campaignID)
+        )
 
         vc.onImpression = { [weak self] in
             self?.gate.recordShow(campaignID: popup.campaignID)
@@ -110,23 +114,30 @@ final class InAppCoordinator {
         vc.onClose = { [weak self] in
             self?.send(type: "close", popup: popup)
         }
-        vc.onSubmit = { [weak self] email in
-            self?.storage.subscribed = true
+        vc.onInteract = { [weak self] label in
+            self?.send(type: "click", popup: popup, label: label)
+        }
+        vc.onSpun = { [weak self] prize in
+            self?.storage.recordSpin(campaignID: popup.campaignID, prize: prize)
+        }
+        vc.onSubmitFields = { [weak self] fields in
+            let email = fields["email"].flatMap { $0.isEmpty ? nil : $0 }
+            if email != nil { self?.storage.subscribed = true }
             // A form submit IS the conversion for "stop after convert" (matches
             // the web loader) — otherwise the popup reappears next session.
             self?.gate.recordConvert(campaignID: popup.campaignID)
-            self?.send(type: "submit", popup: popup, email: email)
+            self?.send(type: "submit", popup: popup, email: email, fields: fields)
         }
 
         top.present(vc, animated: true)
     }
 
-    private func send(type: String, popup: Popup, label: String? = nil, email: String? = nil) {
+    private func send(type: String, popup: Popup, label: String? = nil, email: String? = nil, fields: [String: String]? = nil) {
         var event = MobileEvent(type: type, campaignID: popup.campaignID)
         event.variant = popup.variant
         event.label = label
         event.email = email
-        if let email = email { event.fields = ["email": email] }
+        if let fields = fields, !fields.isEmpty { event.fields = fields }
         EngagePop.reportEvents([event])
     }
 

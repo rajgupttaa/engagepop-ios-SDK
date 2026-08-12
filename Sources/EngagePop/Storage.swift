@@ -44,6 +44,15 @@ final class Storage {
         return id
     }
 
+    /// Prize won by a once-per-visitor spin wheel ("1" = spun, no label).
+    func spunPrize(campaignID: Int64) -> String? {
+        defaults.string(forKey: "engagepop.spun.\(campaignID)")
+    }
+
+    func recordSpin(campaignID: Int64, prize: String) {
+        defaults.set(prize, forKey: "engagepop.spun.\(campaignID)")
+    }
+
     /// Clears identify attributes (reset), keeping the push token — the device is
     /// still registered, it's just no longer identified as a known user.
     func clearAttributes() {
