@@ -38,6 +38,6 @@ public struct EngagePopConfig {
 
 enum EngagePopInfo {
     /// Sent as `sdk_version` on register so the dashboard can see SDK adoption.
-    static let sdkVersion = "0.3.1"
+    static let sdkVersion = "0.4.0"
     static let platform = "ios"
 }

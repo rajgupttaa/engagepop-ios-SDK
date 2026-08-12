@@ -44,6 +44,15 @@ final class Storage {
         return id
     }
 
+    /// Generic renderer persistence (countdown deadlines, "ep." namespaced).
+    func rendererGet(_ key: String) -> String? {
+        defaults.string(forKey: "engagepop.ep.\(key)")
+    }
+
+    func rendererPut(_ key: String, _ value: String) {
+        defaults.set(value, forKey: "engagepop.ep.\(key)")
+    }
+
     /// Prize won by a once-per-visitor spin wheel ("1" = spun, no label).
     func spunPrize(campaignID: Int64) -> String? {
         defaults.string(forKey: "engagepop.spun.\(campaignID)")

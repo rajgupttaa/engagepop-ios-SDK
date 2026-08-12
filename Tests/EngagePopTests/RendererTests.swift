@@ -209,7 +209,7 @@ final class RendererTests: XCTestCase {
         guard case let .discountReveal(reveal) = popup.blocks[3] else { return XCTFail("expected reveal") }
         XCTAssertEqual(reveal.revealCode, "SAVE30")
 
-        guard case let .emailCapture(_, _, _, _, success) = popup.blocks[4] else { return XCTFail("expected capture") }
+        guard case let .emailCapture(_, _, _, _, success, _) = popup.blocks[4] else { return XCTFail("expected capture") }
         XCTAssertEqual(success, "Done!")
     }
 
@@ -230,6 +230,91 @@ final class RendererTests: XCTestCase {
         XCTAssertEqual(FormFieldSpec.fieldName(label: "Full Name", type: "text"), "full_name")
         XCTAssertEqual(FormFieldSpec.fieldName(label: "Phone", type: "tel"), "phone")
         XCTAssertEqual(FormFieldSpec.fieldName(label: "!!!", type: "text"), "field")
+    }
+
+    func testPopupParsesStepsAndZones() throws {
+        let json = """
+        {"puckData":{"root":{"props":{}},"content":[
+            {"type":"Columns","props":{"id":"Columns-abc","columns":"2","layout":"wide-left"}},
+            {"type":"Container","props":{"id":"Container-xyz"}}
+          ],"zones":{
+            "Columns-abc:column-0":[{"type":"Heading","props":{"text":"Left"}}],
+            "Columns-abc:column-1":[{"type":"Text","props":{"text":"Right"}}],
+            "Container-xyz:container-content":[{"type":"CouponCode","props":{"code":"SAVE5"}}]
+          }},
+         "moreSteps":[
+           {"root":{"props":{}},"content":[{"type":"Heading","props":{"text":"Step 2"}}],"zones":{}}
+         ]}
+        """
+        let config = try JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))
+        let popup = try XCTUnwrap(Popup.parse(campaignID: 1, variant: nil, config: config))
+        XCTAssertEqual(popup.steps.count, 2)
+
+        guard case let .columns(columns) = popup.steps[0].blocks[0] else { return XCTFail("expected columns") }
+        XCTAssertEqual(columns.weights, [2, 1])
+        guard case let .heading(left, _, _, _, _) = columns.columns[0][0] else { return XCTFail("expected heading") }
+        XCTAssertEqual(left, "Left")
+        guard case let .text(right, _, _, _, _) = columns.columns[1][0] else { return XCTFail("expected text") }
+        XCTAssertEqual(right, "Right")
+
+        guard case let .container(container) = popup.steps[0].blocks[1] else { return XCTFail("expected container") }
+        guard case let .couponCode(coupon) = container.children[0] else { return XCTFail("expected coupon") }
+        XCTAssertEqual(coupon.code, "SAVE5")
+
+        guard case let .heading(step2, _, _, _, _) = popup.steps[1].blocks[0] else { return XCTFail("expected heading") }
+        XCTAssertEqual(step2, "Step 2")
+    }
+
+    func testVideoUrlSafety() {
+        // Same allowlist as the web widget: https embeds from youtube/vimeo only.
+        XCTAssertEqual(safeVideoEmbedUrl("https://www.youtube.com/embed/abc_-123"), "https://www.youtube.com/embed/abc_-123")
+        XCTAssertEqual(safeVideoEmbedUrl("https://player.vimeo.com/video/12345"), "https://player.vimeo.com/video/12345")
+        XCTAssertNil(safeVideoEmbedUrl("https://www.youtube.com/watch?v=abc"))
+        XCTAssertNil(safeVideoEmbedUrl("http://www.youtube.com/embed/abc"))
+        XCTAssertNil(safeVideoEmbedUrl("https://evil.com/embed/abc"))
+        XCTAssertEqual(safeVideoFileUrl("https://cdn.example.com/v.mp4"), "https://cdn.example.com/v.mp4")
+        XCTAssertEqual(safeVideoFileUrl("https://cdn.example.com/v.WEBM?x=1"), "https://cdn.example.com/v.WEBM?x=1")
+        XCTAssertNil(safeVideoFileUrl("http://cdn.example.com/v.mp4"))
+        XCTAssertNil(safeVideoFileUrl("https://cdn.example.com/v.mov"))
+    }
+
+    func testCountdownAndVideoParse() throws {
+        let json = """
+        {"puckData":{"root":{"props":{}},"content":[
+          {"type":"Countdown","props":{"style":"boxes","mode":"duration","days":1,"hours":2,"minutes":3,"seconds":4,"showDays":"false","showSeconds":"true","onExpire":"close","persist":"true"}},
+          {"type":"Video","props":{"url":"https://www.youtube.com/embed/xyz","aspectRatio":"1:1"}},
+          {"type":"Video","props":{"url":"not-a-url"}}
+        ]}}
+        """
+        let config = try JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))
+        let popup = try XCTUnwrap(Popup.parse(campaignID: 9, variant: nil, config: config))
+
+        guard case let .countdown(cd) = popup.blocks[0] else { return XCTFail("expected countdown") }
+        let expectedTotal: Int64 = 93784 // 1d 2h 3m 4s
+        XCTAssertEqual(cd.totalSeconds, expectedTotal)
+        XCTAssertEqual(cd.units, ["hours", "minutes", "seconds"])
+        XCTAssertTrue(cd.persist)
+        XCTAssertEqual(cd.expire, "close")
+
+        guard case let .video(video) = popup.blocks[1] else { return XCTFail("expected video") }
+        XCTAssertTrue(video.isEmbed)
+        XCTAssertEqual(video.aspectRatio, 1)
+
+        guard case .unsupported = popup.blocks[2] else { return XCTFail("expected unsupported") }
+    }
+
+    func testColumnWeightsMatchWebGrid() {
+        let equal2: [Double] = [1, 1]
+        let wideLeft3: [Double] = [2, 1, 1]
+        let wideRight3: [Double] = [1, 1, 2]
+        let wideCenter3: [Double] = [1, 2, 1]
+        let wideCenter4: [Double] = [1, 1.5, 1.5, 1]
+        XCTAssertEqual(PopupBlock.columnWeights(count: 2, layout: "equal"), equal2)
+        XCTAssertEqual(PopupBlock.columnWeights(count: 3, layout: "wide-left"), wideLeft3)
+        XCTAssertEqual(PopupBlock.columnWeights(count: 3, layout: "wide-right"), wideRight3)
+        XCTAssertEqual(PopupBlock.columnWeights(count: 3, layout: "wide-center"), wideCenter3)
+        XCTAssertEqual(PopupBlock.columnWeights(count: 4, layout: "wide-center"), wideCenter4)
+        XCTAssertEqual(PopupBlock.columnWeights(count: 2, layout: "wide-center"), equal2)
     }
 
     func testTriggersAndConfigResponseDecode() throws {

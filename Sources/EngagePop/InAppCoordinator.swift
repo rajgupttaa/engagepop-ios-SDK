@@ -89,20 +89,28 @@ final class InAppCoordinator {
 
     // MARK: - Presentation + funnel
 
+    /// Bridges the renderer's persistence hooks onto Storage.
+    private struct StoragePersistence: PopupPersistence {
+        let storage: Storage
+        func get(_ key: String) -> String? { storage.rendererGet(key) }
+        func put(_ key: String, _ value: String) { storage.rendererPut(key, value) }
+    }
+
     private func present(_ popup: Popup) {
         guard let top = InAppCoordinator.topViewController() else { return }
         let vc = PopupViewController(
             popup: popup,
             attributes: storage.attributes,
-            storedPrize: storage.spunPrize(campaignID: popup.campaignID)
+            storedPrize: storage.spunPrize(campaignID: popup.campaignID),
+            persistence: StoragePersistence(storage: storage)
         )
 
         vc.onImpression = { [weak self] in
             self?.gate.recordShow(campaignID: popup.campaignID)
             self?.send(type: "impression", popup: popup)
         }
-        vc.onButton = { [weak self] action, url in
-            self?.send(type: "click", popup: popup, label: url)
+        vc.onButton = { [weak self] action, url, label in
+            self?.send(type: "click", popup: popup, label: label ?? url)
             if action == "url", let s = url, let link = URL(string: s) {
                 if let handler = EngagePop.shared.deepLinkHandler {
                     handler(link)
